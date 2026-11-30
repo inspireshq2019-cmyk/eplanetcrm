@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { can, canSeeBranch, requireUser } from "@/lib/auth";
 import { q, q1 } from "@/lib/db";
 import { normalisePhone } from "@/lib/phone";
+import { z } from "zod";
+import { allocateNew, takeStudent } from "@/lib/ownership";
 import type { ActionResult } from "@/components/action-form";
 
 export async function checkIn(_: ActionResult, f: FormData): Promise<ActionResult> {
@@ -34,5 +36,32 @@ export async function moveCheckin(f: FormData) {
   if (to === "attending") await q("update checkins set status='attending', started_at=now(), host_id=coalesce(host_id,$2) where id=$1", [id, u.id]);
   else if (to === "completed") await q("update checkins set status='completed', completed_at=now() where id=$1", [id]);
   else if (to === "waiting") await q("update checkins set status='waiting', started_at=null where id=$1", [id]);
+  revalidatePath("/checkin");
+}
+
+/** A counsellor says "I'll see them": they become the host and, if the student has no counsellor yet, their counsellor. */
+export async function takeVisitor(f: FormData) {
+  const u = await requireUser();
+  const c = await q1<{ branch_id: number; contact_id: string | null; status: string }>("select branch_id, contact_id, status from checkins where id=$1", [Number(f.get("id"))]);
+  if (!c || !can(u, "checkin.manage") || !canSeeBranch(u, c.branch_id)) return;
+  await q("update checkins set host_id=$2 where id=$1", [Number(f.get("id")), u.id]);
+  if (c.contact_id) await takeStudent(u, c.contact_id);
+  revalidatePath("/checkin");
+}
+
+/** Reception or a manager sends the visitor to a counsellor. A new student is also given to that counsellor. */
+export async function allocateVisitor(f: FormData) {
+  const u = await requireUser();
+  const id = Number(f.get("id"));
+  const host = String(f.get("host_id") ?? "");
+  const c = await q1<{ branch_id: number; contact_id: string | null }>("select branch_id, contact_id from checkins where id=$1", [id]);
+  if (!c || !can(u, "checkin.manage") || !canSeeBranch(u, c.branch_id) || !z.uuid().safeParse(host).success) return;
+  const staff = await q1<{ id: string }>("select id from users where id=$1 and active and sub_agent_id is null", [host]);
+  if (!staff) return;
+  await q("update checkins set host_id=$2 where id=$1", [id, host]);
+  if (c.contact_id) {
+    const owner = await q1<{ owner_id: string | null }>("select owner_id from contacts where id=$1", [c.contact_id]);
+    if (owner && !owner.owner_id) await allocateNew(u, c.contact_id, host);
+  }
   revalidatePath("/checkin");
 }

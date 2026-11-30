@@ -9,7 +9,7 @@ import { DEST_LABEL, SOURCE_LABEL, STAGE_LABEL, ago } from "@/lib/format";
 export const metadata = { title: "Students & leads" };
 const PER = 50;
 
-type SP = { q?: string; stage?: string; branch?: string; owner?: string; dest?: string; source?: string; tag?: string; page?: string; deleted?: string; sort?: string };
+type SP = { moved?: string; q?: string; stage?: string; branch?: string; owner?: string; dest?: string; source?: string; tag?: string; page?: string; deleted?: string; sort?: string };
 
 export default async function ContactsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const user = await requirePermission("contacts.view");
@@ -53,6 +53,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
         </>}
       />
       {sp.deleted && <div className="mb-4"><Notice tone="ok">The record was deleted.</Notice></div>}
+      {sp.moved && <div className="mb-4"><Notice tone="ok">{sp.moved.slice(0, 200)} You no longer see them in your list.</Notice></div>}
 
       <form className="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(5,minmax(0,1fr))_auto]" role="search">
         <input className="input" name="q" defaultValue={sp.q} placeholder="Name, phone, email, passport or C-number" aria-label="Search" />

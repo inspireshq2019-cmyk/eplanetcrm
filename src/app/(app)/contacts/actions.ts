@@ -10,6 +10,7 @@ import { q, q1, tx } from "@/lib/db";
 import { normalisePhone } from "@/lib/phone";
 import { auditDiff } from "@/lib/audit-diff";
 import { TEST_LABEL } from "@/lib/format";
+import { takeStudent, transferStudent } from "@/lib/ownership";
 import type { ActionResult } from "@/components/action-form";
 
 const str = (f: FormData, k: string) => { const v = String(f.get(k) ?? "").trim(); return v === "" ? null : v; };
@@ -145,20 +146,24 @@ export async function setStage(_: ActionResult, f: FormData): Promise<ActionResu
   return { ok: "Status updated." };
 }
 
-export async function assignOwner(f: FormData) {
+export async function takeStudentAction(_: ActionResult, f: FormData): Promise<ActionResult> {
   const u = await requireUser();
   const id = String(f.get("id"));
-  const c = await loadContactForUser(u, id);
-  if (!c || !can(u, "contacts.edit")) return;
-  if (u.scope === "own" || u.scope === "agent") return; // counsellors and sub-agents can't hand students to someone else
-  const owner = String(f.get("owner_id") ?? "") || null;
-  const staff = owner && z.uuid().safeParse(owner).success ? await q1<{ name: string; primary_branch_id: number }>("select name, primary_branch_id from users where id=$1 and active and sub_agent_id is null", [owner]) : null;
-  if (owner && !staff) return;
-  const name = staff?.name ?? null;
-  await q("update contacts set owner_id=$2, updated_at=now() where id=$1", [id, owner]);
-  await q("insert into activities(contact_id,kind,body,user_id) values($1,'system',$2,$3)", [id, owner ? `Assigned to ${name}` : "Unassigned", u.id]);
-  await audit(u, "update", "contact", id, { owner_id: c.owner_id }, { owner_id: owner });
+  const r = await takeStudent(u, id);
   revalidatePath(`/contacts/${id}`);
+  return r;
+}
+
+/** Transfer (the student's own counsellor) or assign (managers). */
+export async function transferStudentAction(_: ActionResult, f: FormData): Promise<ActionResult> {
+  const u = await requireUser();
+  const id = String(f.get("id"));
+  const reason = String(f.get("reason") ?? "").trim().slice(0, 300) || null;
+  const r = await transferStudent(u, id, String(f.get("owner_id") ?? ""), reason);
+  // A counsellor who hands a student on no longer sees them, so go back to their list.
+  if (r.ok && u.scope === "own") redirect(`/contacts?moved=${encodeURIComponent(r.ok)}`);
+  revalidatePath(`/contacts/${id}`);
+  return r;
 }
 
 export async function addNote(_: ActionResult, f: FormData): Promise<ActionResult> {

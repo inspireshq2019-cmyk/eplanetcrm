@@ -46,6 +46,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     byDest.set(k, [...(byDest.get(k) ?? []), { stage: r.stage, n: r.n }]);
   });
 
+  // Students nobody looks after yet, for counsellors to take.
+  const pU: unknown[] = [];
+  const unassigned = Number((await q1<{ n: number }>(
+    `select count(*)::int n from contacts c where ${scopeWhere(user, "c", pU)} and c.owner_id is null and c.stage <> 'archived' and c.sub_agent_id is null`, pU))?.n ?? 0);
   const tz = (await q1<{ timezone: string }>("select timezone from branches where id=$1", [user.primaryBranchId]))?.timezone ?? "UTC";
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(new Date()));
   const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
@@ -57,6 +61,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         subtitle={`${user.roleName} · ${user.scope === "all" ? "All branches" : user.scope === "country" ? "All branches in your country" : user.primaryBranchName}`}
         actions={can(user, "contacts.create") ? <><Link href="/contacts/new" className="btn btn-primary">Add a lead</Link>{can(user, "checkin.manage") && <Link href="/checkin" className="btn">Check in a visitor</Link>}</> : null}
       />
+      {unassigned > 0 && can(user, "contacts.edit") && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white px-4 py-3 text-sm">
+          <span><b>{unassigned} student{unassigned === 1 ? " has" : "s have"} no counsellor yet.</b> {user.scope === "own" ? "Open one and click \u201cTake this student\u201d to look after them." : "Assign them, or let counsellors take them."}</span>
+          <Link className="btn btn-sm btn-navy" href="/contacts?owner=none">See them</Link>
+        </div>
+      )}
       {denied && <div className="mb-5"><Notice tone="warn">Your role doesn't include access to that page. Ask your Branch Head if you need it.</Notice></div>}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">

@@ -5,13 +5,14 @@ import { visibleBranches, visibleStaff } from "@/lib/lookups";
 import { ActionForm, Submit } from "@/components/action-form";
 import { Card, Empty, Field, PageHeader } from "@/components/ui";
 import { time } from "@/lib/format";
-import { checkIn, moveCheckin } from "./actions";
+import { allocateVisitor, checkIn, moveCheckin, takeVisitor } from "./actions";
+import { ownersForBranch } from "@/lib/ownership";
 import { can } from "@/lib/auth";
 import { AutoRefresh } from "@/components/auto-refresh";
 
 export const metadata = { title: "Office check-in" };
 
-type Row = { id: number; visitor_name: string; phone: string | null; purpose: string | null; status: string; arrived_at: string; started_at: string | null; completed_at: string | null; contact_id: string | null; host: string | null };
+type Row = { id: number; visitor_name: string; phone: string | null; purpose: string | null; status: string; arrived_at: string; started_at: string | null; completed_at: string | null; contact_id: string | null; host: string | null; owner_id: string | null; owner: string | null };
 
 export default async function CheckinPage({ searchParams }: { searchParams: Promise<{ branch?: string }> }) {
   const user = await requirePermission("checkin.manage");
@@ -19,12 +20,15 @@ export default async function CheckinPage({ searchParams }: { searchParams: Prom
   const branches = await visibleBranches(user);
   const branch = branches.find((b) => b.id === Number(sp.branch)) ?? branches.find((b) => b.id === user.primaryBranchId) ?? branches[0];
   const [rows, staff, kiosk] = await Promise.all([
-    q<Row>(`select c.id, c.visitor_name, c.phone, c.purpose, c.status, c.arrived_at, c.started_at, c.completed_at, c.contact_id, u.name host
-              from checkins c left join users u on u.id=c.host_id
+    q<Row>(`select c.id, c.visitor_name, c.phone, c.purpose, c.status, c.arrived_at, c.started_at, c.completed_at, c.contact_id, u.name host, ct.owner_id, ow.name owner
+              from checkins c left join users u on u.id=c.host_id left join contacts ct on ct.id=c.contact_id left join users ow on ow.id=ct.owner_id
              where c.branch_id=$1 and (c.arrived_at at time zone $2)::date = (now() at time zone $2)::date order by c.arrived_at`, [branch.id, branch.timezone]),
     visibleStaff(user),
     q<{ id: number; title: string }>("select id, title from lead_forms where branch_id=$1 and kind='walk_in' and active order by created_at desc limit 1", [branch.id]),
   ]);
+  const owners = await ownersForBranch(branch.id);
+  const canOwn = owners.some((o) => o.id === user.id);
+  const reception = user.scope !== "own";
   const col = (s: string) => rows.filter((r) => r.status === s);
   const mins = (a: string, b?: string | null) => Math.max(0, Math.round(((b ? new Date(b) : new Date()).getTime() - new Date(a).getTime()) / 60000));
 
@@ -37,14 +41,26 @@ export default async function CheckinPage({ searchParams }: { searchParams: Prom
               <div className="min-w-0">
                 <p className="font-semibold">{r.contact_id ? <Link href={`/contacts/${r.contact_id}`} className="text-navy no-underline">{r.visitor_name}</Link> : r.visitor_name}</p>
                 <p className="text-xs text-slate">{r.purpose ?? "General enquiry"}{r.phone ? ` · ${r.phone}` : ""}</p>
-                <p className="text-xs text-slate">Arrived {time(r.arrived_at, branch.timezone)}{status === "waiting" ? ` · waiting ${mins(r.arrived_at)} min` : ""}{r.host ? ` · ${r.host}` : ""}</p>
+                {r.contact_id && <p className="text-xs">{r.owner ? <>Counsellor: <b>{r.owner}</b></> : <span className="badge badge-warn">New: no counsellor yet</span>}</p>}
+                <p className="text-xs text-slate">Arrived {time(r.arrived_at, branch.timezone)}{status === "waiting" ? ` · waiting ${mins(r.arrived_at)} min` : ""}{r.host ? ` · to see ${r.host}` : ""}</p>
               </div>
               {status === "waiting" && mins(r.arrived_at) >= 15 && <span className="badge badge-red">{mins(r.arrived_at)} min</span>}
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
               {next && <form action={moveCheckin}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="to" value={next} /><button className="btn btn-sm btn-navy">{nextLabel}</button></form>}
+              {r.contact_id && !r.owner_id && canOwn && status !== "completed" && <form action={takeVisitor}><input type="hidden" name="id" value={r.id} /><button className="btn btn-sm">Take this student</button></form>}
               {!r.contact_id && <Link className="btn btn-sm" href={`/contacts/new?name=${encodeURIComponent(r.visitor_name)}&phone=${encodeURIComponent(r.phone ?? "")}&checkin=1`}>Create record</Link>}
             </div>
+            {reception && status === "waiting" && (
+              <form action={allocateVisitor} className="mt-2 flex gap-2">
+                <input type="hidden" name="id" value={r.id} />
+                <select className="select h-9 min-w-0 flex-1 text-sm" name="host_id" defaultValue="" aria-label={`Send ${r.visitor_name} to`} required>
+                  <option value="" disabled>{r.contact_id && !r.owner_id ? "Allocate a counsellor…" : "Send to…"}</option>
+                  {owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                </select>
+                <button className="btn btn-sm">{r.contact_id && !r.owner_id ? "Allocate" : "Send"}</button>
+              </form>
+            )}
           </li>))}</ul>
       ) : <Empty title={status === "waiting" ? "Nobody waiting" : status === "attending" ? "Nobody being seen" : "No visits finished yet today"} />}
     </Card>

@@ -8,7 +8,8 @@ import { waLink } from "@/lib/phone";
 import { ActionForm, ConfirmButton, Submit } from "@/components/action-form";
 import { Avatar, Card, Dl, Empty, Field, Notice, PageHeader, TableWrap } from "@/components/ui";
 import { DEST_LABEL, LEVEL_LABEL, SOURCE_LABEL, STAGE_LABEL, TEST_LABEL, VISA_STATUS_LABEL, ago, date, dateTime, daysUntil, money } from "@/lib/format";
-import { addEducation, addNote, addTest, assignOwner, deleteContact, deleteRow, revealSensitive, setStage } from "../actions";
+import { addEducation, addNote, addTest, deleteContact, deleteRow, revealSensitive, setStage, takeStudentAction, transferStudentAction } from "../actions";
+import { isManager, ownersForBranch } from "@/lib/ownership";
 import { addTask } from "../../tasks/actions";
 import { uploadDocument, verifyDocument } from "../../documents/actions";
 import { cancelUploadLink, createUploadLink, emailUploadLink } from "../upload-link-actions";
@@ -70,6 +71,9 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
   ]);
 
   const name = `${c.first_name} ${c.last_name ?? ""}`.trim();
+  const manager = isManager(user);
+  const mine = c.owner_id === user.id;
+  const owners = user.scope !== "agent" && (manager || mine) ? (await ownersForBranch(c.branch_id)).filter((s) => s.id !== c.owner_id) : [];
   const linkStaff = user.scope !== "agent" && can(user, "documents.manage");
   const [links, base] = linkStaff ? await Promise.all([
     q<{ id: number; token_enc: string; expires_at: string; created_at: string; uploads: number; last_used_at: string | null; app_ref: string | null; by: string | null }>(
@@ -314,12 +318,27 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
             </div>
             {edit && (
               <div className="mt-4 grid gap-3">
-                {user.scope !== "own" && (
-                  <form action={assignOwner} className="flex gap-2">
+                {!c.owner_id && user.scope !== "agent" && (
+                  <ActionForm action={takeStudentAction} className="grid gap-1">
                     <input type="hidden" name="id" value={c.id} />
-                    <select className="select" name="owner_id" defaultValue={c.owner_id ?? ""} aria-label="Assign counsellor"><option value="">Unassigned</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-                    <button className="btn btn-sm">Assign</button>
-                  </form>
+                    <Submit className="btn btn-navy" pending="Taking…">Take this student</Submit>
+                    <p className="text-xs text-slate">You&apos;ll look after {c.first_name} until you transfer them.</p>
+                  </ActionForm>
+                )}
+                {(manager || mine) && (
+                  <details className="rounded-xl border border-line p-3" open={false}>
+                    <summary className="cursor-pointer text-sm font-semibold">{mine ? "Transfer to another counsellor" : c.owner_id ? "Transfer or reassign" : "Assign a counsellor"}</summary>
+                    <ActionForm action={transferStudentAction} className="mt-3 grid gap-2">
+                      <input type="hidden" name="id" value={c.id} />
+                      <select className="select" name="owner_id" defaultValue="" aria-label="New counsellor" required={!manager}>
+                        <option value="" disabled={!manager}>{manager && c.owner_id ? "Nobody (unassigned)" : "Choose a counsellor…"}</option>
+                        {owners.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </select>
+                      <input className="input" name="reason" maxLength={300} placeholder="Reason (e.g. Canada specialist), shown on the timeline" aria-label="Reason" />
+                      <Submit className="btn btn-sm" pending="Saving…">{mine ? "Transfer" : "Save"}</Submit>
+                      <p className="text-xs text-slate">Their open applications and tasks move too, and the new counsellor gets a task.</p>
+                    </ActionForm>
+                  </details>
                 )}
                 <ActionForm action={setStage} className="flex flex-wrap gap-2">
                   <input type="hidden" name="id" value={c.id} />
