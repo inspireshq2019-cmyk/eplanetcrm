@@ -142,7 +142,11 @@ async function main() {
     const fee = col(r, "tuition_per_year");
     const res = await db.query(
       `insert into courses(partner_id,title,level,field,intakes,tuition_per_year,currency,fee_year,ielts,url,notes,checked_on)
-       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict (partner_id,title) do nothing`,
+       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict (partner_id,title) do update set
+         level=excluded.level, field=excluded.field, intakes=excluded.intakes, tuition_per_year=excluded.tuition_per_year,
+         currency=excluded.currency, fee_year=excluded.fee_year, ielts=excluded.ielts, url=excluded.url, notes=excluded.notes,
+         checked_on=excluded.checked_on
+       where excluded.checked_on > coalesce(courses.checked_on, date '1900-01-01')`,
       [p.rows[0].id, col(r, "title"), col(r, "level"), col(r, "field"),
        col(r, "intakes") ? col(r, "intakes").split(/[;,/]\s*/) : [],
        fee ? Number(fee) : null, col(r, "currency") || null, col(r, "fee_year") || null,
@@ -152,7 +156,7 @@ async function main() {
 
   const counts = await db.query(`select (select count(*) from branches) b, (select count(*) from roles) r, (select count(*) from users) u,
     (select count(*) from workflows) w, (select count(*) from partners) p, (select count(*) from courses) c`);
-  console.log("ready:", counts.rows[0], `(+${np} partners, +${nc} courses this run)`);
+  console.log("ready:", counts.rows[0], `(+${np} partners, ${nc} courses added or refreshed this run)`);
   await db.end();
 
   // Private file storage for student documents (Supabase). Created once; an existing bucket is left alone.
