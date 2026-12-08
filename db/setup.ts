@@ -123,7 +123,7 @@ async function main() {
   for (const [name, dest, country] of inst) {
     const cc = COUNTRY_BY_NAME[country?.trim()] ?? DEST_TO_COUNTRY[dest?.trim()] ?? null;
     const kind = /college|institute|tafe|school|academy/i.test(name) && !/university/i.test(name) ? "college" : "university";
-    const r = await db.query("insert into partners(name,kind,country_code,is_partner) values($1,$2,$3,true) on conflict (name,country_code) do nothing", [name.trim(), kind, cc]);
+    const r = await db.query("insert into partners(name,kind,country_code,is_partner) values($1,$2,$3,true) on conflict (name,country_code) do update set is_partner=true where partners.is_partner=false", [name.trim(), kind, cc]);
     np += r.rowCount ?? 0;
   }
   for (const n of INSURERS)
