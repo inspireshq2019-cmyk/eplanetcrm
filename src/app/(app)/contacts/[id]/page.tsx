@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can, getCurrentUser, requireUser } from "@/lib/auth";
@@ -16,6 +17,7 @@ import { cancelUploadLink, createUploadLink, emailUploadLink } from "../upload-l
 import { CopyField } from "@/components/copy-field";
 import { publicBase } from "@/lib/qr";
 import { LINK_DAYS, STUDENT_DOC_TYPES, tokenOf } from "@/lib/upload-links";
+import { setGreetingsOptOut } from "../../settings/birthdays/actions";
 
 type Contact = {
   id: string; ref: string; stage: string; first_name: string; last_name: string | null; email: string | null; phone: string | null; whatsapp: string | null;
@@ -23,7 +25,7 @@ type Contact = {
   city: string | null; source: string | null; source_detail: string | null; interested_destinations: string[]; interested_level: string | null;
   interested_field: string | null; intake: string | null; budget_amount: number | null; budget_currency: string | null; onshore: boolean;
   branch_id: number; branch: string; branch_tz: string; owner_id: string | null; owner: string | null; owner_photo: string | null; tags: string[];
-  lost_reason: string | null; guardian_name: string | null; guardian_phone: string | null; consent_at: string | null; consent_source: string | null;
+  lost_reason: string | null; guardian_name: string | null; guardian_phone: string | null; consent_at: string | null; consent_source: string | null; greetings_opt_out_at: string | null;
   created_at: string; created_by_name: string | null;
 };
 
@@ -114,6 +116,10 @@ export default async function ContactPage({ params, searchParams }: { params: Pr
                 ["WhatsApp", c.whatsapp ? <a className="tnum text-navy" href={waLink(c.whatsapp)!} target="_blank" rel="noopener">{c.whatsapp}</a> : null],
                 ["Email", c.email ? <a className="text-navy break-all" href={`mailto:${c.email}`}>{c.email}</a> : null],
                 ["Date of birth", c.dob ? date(c.dob) : null],
+                ...(agent ? [] : [["Birthday emails", c.greetings_opt_out_at
+                  ? <span className="flex flex-wrap items-center gap-2"><span className="badge">Stopped {date(c.greetings_opt_out_at)}</span>{can(user, "contacts.edit") && <ActionForm action={setGreetingsOptOut}><input type="hidden" name="contact_id" value={c.id} /><input type="hidden" name="stop" value="0" /><Submit className="text-xs font-semibold text-navy underline" pending="…">Turn back on</Submit></ActionForm>}</span>
+                  : !c.dob || !c.email ? <span className="text-slate">Needs {!c.dob && !c.email ? "date of birth and email" : !c.dob ? "date of birth" : "email"}</span>
+                  : <span className="flex flex-wrap items-center gap-2">On{can(user, "contacts.edit") && <ActionForm action={setGreetingsOptOut}><input type="hidden" name="contact_id" value={c.id} /><input type="hidden" name="stop" value="1" /><Submit className="text-xs font-semibold text-red underline" pending="…">Stop</Submit></ActionForm>}</span>] as [string, ReactNode]]),
                 ["City", c.city],
                 ["Guardian", c.guardian_name ? `${c.guardian_name}${c.guardian_phone ? ` · ${c.guardian_phone}` : ""}` : null],
                 ["Passport", c.passport_no ? (

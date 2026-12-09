@@ -2,6 +2,7 @@ import Link from "next/link";
 import { can, requireUser, scopeWhere } from "@/lib/auth";
 import { AgentHome } from "./_agent/home";
 import { q, q1 } from "@/lib/db";
+import { upcoming } from "@/lib/birthdays";
 import { Card, Empty, Notice, PageHeader, Stat, TableWrap } from "@/components/ui";
 import { DEST_LABEL, SOURCE_LABEL, STAGE_LABEL, ago, dateTime, daysUntil, date } from "@/lib/format";
 
@@ -14,6 +15,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   const p: unknown[] = [];
   const cw = scopeWhere(user, "c", p, { ownerColumn: "owner_id" });
+  const bp: unknown[] = [];
+  const birthdays = await upcoming(6, scopeWhere(user, "c", bp, { ownerColumn: "owner_id" }), bp);
   const stats = await q1<{ new_leads: number; open_apps: number; won_month: number; waiting: number; visa_open: number; visa_expiring: number }>(
     `select
        (select count(*) from contacts c where ${cw} and c.created_at > now() - interval '7 days') new_leads,
@@ -126,6 +129,20 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           )}
         </Card>
       </div>
+
+      {birthdays.length > 0 && (
+        <div className="mt-6">
+          <Card title="Birthdays this week" actions={can(user, "settings.system") ? <Link href="/settings/birthdays" className="text-sm font-semibold text-red no-underline">Birthday emails →</Link> : null} pad={false}>
+            <ul className="grid gap-px bg-line sm:grid-cols-2 xl:grid-cols-3">
+              {birthdays.slice(0, 12).map((b) => (
+                <li key={b.id} className="flex items-center justify-between gap-3 bg-white px-5 py-3">
+                  <span className="min-w-0"><Link href={`/contacts/${b.id}`} className="font-medium">{b.first_name} {b.last_name}</Link><span className="block text-xs text-slate">{b.counsellor ?? "No counsellor"}</span></span>
+                  <span className={`badge ${b.in_days === 0 ? "badge-ok" : "badge-grey"}`}>{b.in_days === 0 ? "🎂 Today" : b.in_days === 1 ? "Tomorrow" : date(b.dob).replace(/\s?\d{4}$/, "")}</span>
+                </li>))}
+            </ul>
+          </Card>
+        </div>
+      )}
 
       <div className="mt-6">
         <Card title="Applications in progress, by step" pad={false}>

@@ -76,20 +76,26 @@ export const validAddress = (a: string) => /^[^\s@<>(),;:"\[\]]+@[^\s@<>(),;:"\[
 
 export type Attachment = { filename: string; mime: string; data: Buffer };
 
-export function buildMime(o: { from: string; to: string[]; cc?: string[]; replyTo?: string; subject: string; text: string; attachments?: Attachment[] }) {
+export function buildMime(o: { from: string; fromName?: string; to: string[]; cc?: string[]; replyTo?: string; subject: string; text: string; html?: string; headers?: Record<string, string>; attachments?: Attachment[] }) {
   for (const a of [...o.to, ...(o.cc ?? []), o.from, ...(o.replyTo ? [o.replyTo] : [])]) if (!validAddress(a)) throw new Error(`Check the email address “${a}”.`);
   const boundary = `eplanet_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
   const head = [
-    `From: Eplanet Admissions <${o.from}>`,
+    `From: ${encWord(oneLine(o.fromName ?? "Eplanet Admissions").replace(/[<>"]/g, ""))} <${o.from}>`,
     `To: ${o.to.join(", ")}`,
     ...(o.cc?.length ? [`Cc: ${o.cc.join(", ")}`] : []),
     ...(o.replyTo ? [`Reply-To: ${o.replyTo}`] : []),
     `Subject: ${encWord(oneLine(o.subject))}`,
+    ...Object.entries(o.headers ?? {}).map(([k, v]) => `${k.replace(/[^A-Za-z-]/g, "")}: ${oneLine(v)}`),
     "MIME-Version: 1.0",
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
   ].join("\r\n");
+  const plain = `Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap76(Buffer.from(o.text, "utf8").toString("base64"))}`;
+  const alt = `alt${boundary}`; // must not start with the outer boundary
+  const body = o.html
+    ? `Content-Type: multipart/alternative; boundary="${alt}"\r\n\r\n--${alt}\r\n${plain}\r\n--${alt}\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap76(Buffer.from(o.html, "utf8").toString("base64"))}\r\n--${alt}--`
+    : plain;
   const parts = [
-    `--${boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap76(Buffer.from(o.text, "utf8").toString("base64"))}`,
+    `--${boundary}\r\n${body}`,
     ...(o.attachments ?? []).map((a) => {
       const name = oneLine(a.filename).replace(/"/g, "'");
       return `--${boundary}\r\nContent-Type: ${a.mime}; name="${encWord(name)}"\r\nContent-Disposition: attachment; filename="${encWord(name)}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap76(a.data.toString("base64"))}`;
@@ -99,7 +105,7 @@ export function buildMime(o: { from: string; to: string[]; cc?: string[]; replyT
 }
 
 /** Sends an email from the admissions mailbox. Returns Gmail's message id. */
-export async function sendMail(o: { to: string[]; cc?: string[]; subject: string; text: string; attachments?: Attachment[] }) {
+export async function sendMail(o: { to: string[]; cc?: string[]; replyTo?: string; fromName?: string; subject: string; text: string; html?: string; headers?: Record<string, string>; attachments?: Attachment[] }) {
   const box = await getMailbox();
   if (!box) throw new Error("The admissions mailbox isn't connected. An owner can connect it in Settings › Admissions mailbox.");
   const raw = buildMime({ ...o, from: box.email });
