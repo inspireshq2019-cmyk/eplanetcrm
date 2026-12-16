@@ -129,13 +129,34 @@ async function main() {
   for (const n of INSURERS)
     await db.query("insert into partners(name,kind,country_code,is_partner) values($1,'insurer','AU',false) on conflict (name,country_code) do nothing", [n]);
 
-  // 6. Checked courses from the website's course list
+  // 6. Checked courses from the website's course list.
+  // Some catalogue rows name a university differently from the partner list; file those courses under the partner.
+  const CATALOGUE_ALIASES: Record<string, string> = {
+    "Federation University": "Federation University Australia",
+    "CQUniversity Australia": "CQUniversity (Central Queensland University)",
+    "Charles Sturt University Sydney Melbourne": "Charles Sturt University (Sydney and Melbourne)",
+    "Victoria University Sydney": "Victoria University (Sydney and Brisbane)",
+    "University of Canberra, Sydney Hills": "University of Canberra (Sydney Hills)",
+    "University of the Sunshine Coast (UniSC Adelaide)": "University of the Sunshine Coast (Adelaide)",
+    "Think Education (Torrens Global Education)": "Think Education",
+  };
+  // Courses an earlier run filed under the catalogue's own name move to the partner; the empty record is removed if nothing uses it.
+  for (const [from, to] of Object.entries(CATALOGUE_ALIASES)) {
+    const o = await db.query("select id, country_code from partners where name=$1 and not is_partner", [from]);
+    if (!o.rowCount) continue;
+    const t = await db.query("select id from partners where name=$1 and country_code=$2", [to, o.rows[0].country_code]);
+    if (!t.rowCount) continue;
+    await db.query("update courses c set partner_id=$2 where partner_id=$1 and not exists (select 1 from courses d where d.partner_id=$2 and d.title=c.title)", [o.rows[0].id, t.rows[0].id]);
+    // Leftover courses are duplicates of ones the partner already has. Not in a transaction here, so a failed delete changes nothing else.
+    await db.query("delete from courses where partner_id=$1", [o.rows[0].id]);
+    try { await db.query("delete from partners where id=$1", [o.rows[0].id]); } catch { /* still referenced elsewhere: keep it */ }
+  }
   const crows = parseCsv(readFileSync(join(DIR, "data/courses.csv"), "utf8"));
   const head = crows[0];
   const col = (r: string[], k: string) => r[head.indexOf(k)] ?? "";
   let nc = 0;
   for (const r of crows.slice(1)) {
-    const uni = col(r, "university").trim();
+    const uni = CATALOGUE_ALIASES[col(r, "university").trim()] ?? col(r, "university").trim();
     const cc = DEST_TO_COUNTRY[col(r, "country")] ?? col(r, "country");
     let p = await db.query("select id from partners where name=$1 and country_code=$2", [uni, cc]);
     if (!p.rowCount) p = await db.query("insert into partners(name,kind,country_code,is_partner) values($1,'university',$2,false) returning id", [uni, cc]);
