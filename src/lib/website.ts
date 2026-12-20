@@ -64,7 +64,8 @@ export async function saveWebsiteLead(eventId: string, src: WebsiteSource, w: We
   const about = `website ${booking ? "counselling request" : "free assessment"} (${str(w.reference, 40)})`;
   const c = w.consent ?? {};
   const consent = `Website ${booking ? "counselling request" : "free assessment"}: ${str(c.processing_text, 180) || "agreed to the privacy notice"} (wording ${str(c.version, 20) || "?"}, ${str(c.language, 4) === "bn" ? "Bangla" : "English"})`;
-  const when = booking ? [str(d.date, 10), str(d.time, 20)].filter(Boolean).join(", ") : "";
+  const timeLabel = answers.find(([k]) => k === "Preferred time")?.[1];
+  const when = booking ? [str(d.date, 10), timeLabel || str(d.time, 20)].filter(Boolean).join(", ") : "";
 
   return tx(async (db) => {
     const r = await addLead(db, src.branch_id, lead, {
