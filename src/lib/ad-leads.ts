@@ -4,8 +4,8 @@ import { q, q1, tx } from "./db";
 import { normalisePhone } from "./phone";
 import { toDestinations, toLevel } from "./import-fields";
 
-export type Channel = "facebook" | "instagram" | "google" | "form";
-export const CHANNEL_NAME: Record<Channel, string> = { facebook: "Facebook", instagram: "Instagram", google: "Google Ads", form: "Event form" };
+export type Channel = "facebook" | "instagram" | "google" | "form" | "website";
+export const CHANNEL_NAME: Record<Channel, string> = { facebook: "Facebook", instagram: "Instagram", google: "Google Ads", form: "Event form", website: "Website" };
 
 /** One lead form submission, already read from Facebook or Google. */
 export type IncomingLead = {
@@ -22,7 +22,7 @@ export type IncomingLead = {
  * already handled (Facebook and Google may deliver the same lead more than once). A lead that
  * failed before is handed back for another try.
  */
-export async function claimLead(sourceId: number, branchId: number, kind: "facebook" | "google", externalLeadId: string, status: "processing" | "test" = "processing") {
+export async function claimLead(sourceId: number, branchId: number, kind: "facebook" | "google" | "website", externalLeadId: string, status: "processing" | "test" = "processing") {
   const r = await q1<{ id: string }>(
     `insert into lead_events(source_id,branch_id,kind,external_lead_id,status) values($1,$2,$3,$4,$5)
      on conflict (kind, external_lead_id) do update set status=excluded.status, error=null, received_at=now()

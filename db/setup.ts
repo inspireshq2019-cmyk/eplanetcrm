@@ -162,16 +162,20 @@ async function main() {
     if (!p.rowCount) p = await db.query("insert into partners(name,kind,country_code,is_partner) values($1,'university',$2,false) returning id", [uni, cc]);
     const fee = col(r, "tuition_per_year");
     const res = await db.query(
-      `insert into courses(partner_id,title,level,field,intakes,tuition_per_year,currency,fee_year,ielts,url,notes,checked_on)
-       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict (partner_id,title) do update set
+      `insert into courses(partner_id,title,level,field,intakes,tuition_per_year,currency,fee_year,ielts,url,notes,checked_on,
+                           pte,toefl_ibt,ielts_min_band,min_qualification,scholarship,details_loaded)
+       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,true) on conflict (partner_id,title) do update set
          level=excluded.level, field=excluded.field, intakes=excluded.intakes, tuition_per_year=excluded.tuition_per_year,
          currency=excluded.currency, fee_year=excluded.fee_year, ielts=excluded.ielts, url=excluded.url, notes=excluded.notes,
-         checked_on=excluded.checked_on
-       where excluded.checked_on > coalesce(courses.checked_on, date '1900-01-01')`,
+         checked_on=excluded.checked_on, pte=excluded.pte, toefl_ibt=excluded.toefl_ibt, ielts_min_band=excluded.ielts_min_band,
+         min_qualification=excluded.min_qualification, scholarship=excluded.scholarship, details_loaded=true
+       where excluded.checked_on > coalesce(courses.checked_on, date '1900-01-01') or not courses.details_loaded`,
       [p.rows[0].id, col(r, "title"), col(r, "level"), col(r, "field"),
        col(r, "intakes") ? col(r, "intakes").split(/[;,/]\s*/) : [],
        fee ? Number(fee) : null, col(r, "currency") || null, col(r, "fee_year") || null,
-       col(r, "ielts") || null, col(r, "course_url") || null, col(r, "notes") || null, col(r, "checked") || null]);
+       col(r, "ielts") || null, col(r, "course_url") || null, col(r, "notes") || null, col(r, "checked") || null,
+       col(r, "pte") || null, col(r, "toefl_ibt") || null, col(r, "ielts_min_band") || null, col(r, "min_qualification") || null,
+       col(r, "scholarship") ? col(r, "scholarship") === "yes" : null]);
     nc += res.rowCount ?? 0;
   }
 

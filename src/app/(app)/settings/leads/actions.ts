@@ -44,6 +44,23 @@ export async function addGoogle(_: ActionResult, f: FormData): Promise<ActionRes
   return { ok: "Connection added. Copy its webhook address and key into your Google Ads lead form." };
 }
 
+export async function addWebsite(_: ActionResult, f: FormData): Promise<ActionResult> {
+  const branch = Number(f.get("branch_id"));
+  const u = await allowed(branch);
+  if (!u) return { error: "You can't change this branch's settings." };
+  const name = String(f.get("name") ?? "").trim().slice(0, 100);
+  if (!name) return { error: "Give the connection a name, e.g. the website's address." };
+  const n = await q1<{ n: number }>("select count(*)::int n from lead_sources where branch_id=$1 and kind='website' and active", [branch]);
+  if ((n?.n ?? 0) >= 5) return { error: "This branch already has 5 website connections. Remove one you no longer use." };
+  const token = newSecret(24), key = newSecret(32);
+  const r = await q1<{ id: number }>(
+    "insert into lead_sources(branch_id,kind,name,secret_enc,url_token_hash,connected_by) values($1,'website',$2,$3,$4,$5) returning id",
+    [branch, name, seal(JSON.stringify({ key, token })), sha256(token), u.id]);
+  await audit(u, "create", "lead_source", String(r!.id), undefined, { kind: "website", branch, name });
+  revalidatePath("/settings/leads");
+  return { ok: "Connection added. Copy its address and key into WordPress: Settings → Eplanet forms." };
+}
+
 export async function removeSource(f: FormData) {
   const id = Number(f.get("id"));
   const src = await q1<{ id: number; branch_id: number; kind: string; external_id: string | null; secret_enc: string | null; name: string }>(

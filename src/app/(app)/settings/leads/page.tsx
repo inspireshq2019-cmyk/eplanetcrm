@@ -9,7 +9,7 @@ import { ago, dateTime } from "@/lib/format";
 import { ActionForm, ConfirmButton, Submit } from "@/components/action-form";
 import { CopyField } from "@/components/copy-field";
 import { Card, Empty, Field, Notice, PageHeader, TableWrap } from "@/components/ui";
-import { addGoogle, removeSource, retryLead, setLeadAssign } from "./actions";
+import { addGoogle, addWebsite, removeSource, retryLead, setLeadAssign } from "./actions";
 
 export const metadata = { title: "Ad lead sources" };
 
@@ -23,7 +23,7 @@ const ERRORS: Record<string, string> = {
 };
 
 type Source = { id: number; kind: string; name: string; external_id: string | null; secret_enc: string | null; connected_at: string; by: string | null;
-  last_lead_at: string | null; last_test_at: string | null; last_error: string | null; last_error_at: string | null; leads: number };
+  last_lead_at: string | null; last_test_at: string | null; last_sync_at: string | null; last_error: string | null; last_error_at: string | null; leads: number };
 
 export default async function LeadSources({ searchParams }: { searchParams: Promise<{ branch?: string; error?: string; connected?: string; failed?: string }> }) {
   const u = await requirePermission("leads.connect");
@@ -36,7 +36,7 @@ export default async function LeadSources({ searchParams }: { searchParams: Prom
 
   const [sources, assign, events] = await Promise.all([
     q<Source>(
-      `select s.id, s.kind, s.name, s.external_id, s.secret_enc, s.connected_at, u.name by, s.last_lead_at, s.last_test_at, s.last_error, s.last_error_at,
+      `select s.id, s.kind, s.name, s.external_id, s.secret_enc, s.connected_at, u.name by, s.last_lead_at, s.last_test_at, s.last_sync_at, s.last_error, s.last_error_at,
               (select count(*)::int from lead_events e where e.source_id=s.id and e.status in ('created','existing')) leads
          from lead_sources s left join users u on u.id=s.connected_by where s.branch_id=$1 and s.active order by s.kind, s.connected_at`, [branch.id]),
     q1<{ lead_assign: string }>("select lead_assign from branches where id=$1", [branch.id]),
@@ -49,6 +49,10 @@ export default async function LeadSources({ searchParams }: { searchParams: Prom
   const google = sources.filter((s) => s.kind === "google").map((s) => {
     const { key, token } = JSON.parse(open(s.secret_enc!)) as { key: string; token: string };
     return { ...s, key, url: `${appUrl}/api/public/google-leads/${token}` };
+  });
+  const website = sources.filter((s) => s.kind === "website").map((s) => {
+    const { key, token } = JSON.parse(open(s.secret_enc!)) as { key: string; token: string };
+    return { ...s, key, url: `${appUrl}/api/public/website/${token}` };
   });
   const problem = (s: Source) => !!s.last_error && (!s.last_lead_at || new Date(s.last_error_at!) > new Date(s.last_lead_at));
   const status = (s: Source) => problem(s) ? <span className="badge badge-red">Problem</span> : <span className="badge badge-ok">Connected</span>;
@@ -107,6 +111,31 @@ export default async function LeadSources({ searchParams }: { searchParams: Prom
             <input type="hidden" name="branch_id" value={branch.id} />
             <Field label="New connection name" htmlFor="g-name" className="min-w-0 flex-1"><input className="input" id="g-name" name="name" required maxLength={100} placeholder={`e.g. ${branch.name} Google Ads`} /></Field>
             <Submit className="btn">Add Google connection</Submit>
+          </ActionForm>
+        </Card>
+
+        <Card title="Website (WordPress)">
+          <p className="mb-4 text-sm text-slate">Free assessments and counselling requests from the Eplanet website arrive here as leads, and the website downloads the course list every night for its course suggestions. In WordPress, open <b>Settings → Eplanet forms</b>, paste the address and key below, save, and press <b>Test the connection</b>.</p>
+          {website.length > 0 && (
+            <ul className="mb-5 grid gap-3">{website.map((s) => (
+              <li key={s.id} className="grid gap-3 rounded-xl border border-line p-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold">{s.name} {status(s)}</p>
+                    <p className="text-xs text-slate">{s.leads} {s.leads === 1 ? "enquiry" : "enquiries"} · last {s.last_lead_at ? ago(s.last_lead_at) : "not yet"} · {s.last_test_at ? `test received ${ago(s.last_test_at)}` : "no test received yet"} · courses downloaded {s.last_sync_at ? ago(s.last_sync_at) : "not yet"}</p>
+                    {problem(s) && <p className="mt-1 text-xs text-red-dark">{s.last_error}</p>}
+                  </div>
+                  <form action={removeSource}><input type="hidden" name="id" value={s.id} /><ConfirmButton confirmLabel="Click again to remove">Remove</ConfirmButton></form>
+                </div>
+                <CopyField id={`wurl-${s.id}`} label="Connection address" value={s.url} />
+                <CopyField id={`wkey-${s.id}`} label="Key" value={s.key} />
+              </li>))}
+            </ul>
+          )}
+          <ActionForm action={addWebsite} resetOnSuccess className="flex flex-wrap items-end gap-3">
+            <input type="hidden" name="branch_id" value={branch.id} />
+            <Field label="New connection name" htmlFor="w-name" className="min-w-0 flex-1"><input className="input" id="w-name" name="name" required maxLength={100} placeholder="e.g. eplanetintl.online" /></Field>
+            <Submit className="btn">Add website connection</Submit>
           </ActionForm>
         </Card>
 
