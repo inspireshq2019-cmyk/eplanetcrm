@@ -76,10 +76,10 @@ export default async function PublicForm({ params, searchParams }: { params: Pro
                     <label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
                   </div>
                   <Row k="full_name" label="Full name" required error="Please enter your full name.">
-                    <input className="input h-11" name="full_name" autoComplete="name" maxLength={150} aria-labelledby="full_name-label" required />
+                    <input className="input min-h-11" name="full_name" autoComplete="name" maxLength={150} aria-labelledby="full_name-label" required />
                   </Row>
                   <Row k="phone" label="Mobile number (WhatsApp if you have it)" required error={`Please enter a mobile number we can call${PHONE_HINT[f.country_code] ? `, ${PHONE_HINT[f.country_code]}` : ""}.`}>
-                    <input className="input h-11" type="tel" inputMode="tel" name="phone" autoComplete="tel" maxLength={30} placeholder={PHONE_HINT[f.country_code]} aria-labelledby="phone-label" required />
+                    <input className="input min-h-11" type="tel" inputMode="tel" name="phone" autoComplete="tel" maxLength={30} placeholder={PHONE_HINT[f.country_code]} aria-labelledby="phone-label" required />
                   </Row>
                   {f.kind === "walk_in" && !embed && <Row k="reason" label="Why are you visiting today?" required error="Please choose why you're visiting today.">
                     <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="reason-label">{VISIT_REASONS.map((r) => (
@@ -88,7 +88,7 @@ export default async function PublicForm({ params, searchParams }: { params: Pro
                     </div>
                   </Row>}
                   {on("email") && <Row k="email" label={label("email")} required={req("email")} error="Please check your email address.">
-                    <input className="input h-11" type="email" inputMode="email" name="email" autoComplete="email" maxLength={150} aria-labelledby="email-label" />
+                    <input className="input min-h-11" type="email" inputMode="email" name="email" autoComplete="email" maxLength={150} aria-labelledby="email-label" />
                   </Row>}
                   {on("destination") && <Row k="destination" label={label("destination")} required={req("destination")}>
                     <div className="flex flex-wrap gap-2" role="group" aria-labelledby="destination-label">{DESTINATIONS.map(([k, l]) => (
@@ -97,25 +97,25 @@ export default async function PublicForm({ params, searchParams }: { params: Pro
                     </div>
                   </Row>}
                   {on("level") && <Row k="level" label={label("level")} required={req("level")}>
-                    <select className="select h-11" name="level" defaultValue="" aria-labelledby="level-label"><option value="">Choose…</option>{LEVELS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                    <select className="select min-h-11 leading-snug" name="level" defaultValue="" aria-labelledby="level-label"><option value="">Choose…</option>{LEVELS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                   </Row>}
                   {on("intake") && <Row k="intake" label={label("intake")} required={req("intake")}>
-                    <select className="select h-11" name="intake" defaultValue="" aria-labelledby="intake-label"><option value="">Choose…</option>{INTAKE_CHOICES.map((c) => <option key={c}>{c}</option>)}</select>
+                    <select className="select min-h-11 leading-snug" name="intake" defaultValue="" aria-labelledby="intake-label"><option value="">Choose…</option>{INTAKE_CHOICES.map((c) => <option key={c}>{c}</option>)}</select>
                   </Row>}
                   {on("education") && <Row k="education" label={label("education")} required={req("education")}>
-                    <select className="select h-11" name="education" defaultValue="" aria-labelledby="education-label"><option value="">Choose…</option>{EDU_LEVELS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                    <select className="select min-h-11 leading-snug" name="education" defaultValue="" aria-labelledby="education-label"><option value="">Choose…</option>{EDU_LEVELS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                   </Row>}
                   {on("english") && <Row k="english" label={label("english")} required={req("english")}>
-                    <input className="input h-11" name="english" maxLength={100} placeholder="e.g. IELTS 6.5, or not taken yet" aria-labelledby="english-label" />
+                    <input className="input min-h-11" name="english" maxLength={100} placeholder="e.g. IELTS 6.5, or not taken yet" aria-labelledby="english-label" />
                   </Row>}
                   {on("city") && <Row k="city" label={label("city")} required={req("city")}>
-                    <input className="input h-11" name="city" autoComplete="address-level2" maxLength={100} aria-labelledby="city-label" />
+                    <input className="input min-h-11" name="city" autoComplete="address-level2" maxLength={100} aria-labelledby="city-label" />
                   </Row>}
                   {f.questions.map((qq, i) => (
                     <Row key={i} k={`q${i}`} label={qq.label} required={qq.required}>
                       {qq.type === "choice"
-                        ? <select className="select h-11" name={`q${i}`} defaultValue="" aria-labelledby={`q${i}-label`}><option value="">Choose…</option>{qq.options.map((o) => <option key={o}>{o}</option>)}</select>
-                        : <input className="input h-11" name={`q${i}`} maxLength={500} aria-labelledby={`q${i}-label`} />}
+                        ? <select className="select min-h-11 leading-snug" name={`q${i}`} defaultValue="" aria-labelledby={`q${i}-label`}><option value="">Choose…</option>{qq.options.map((o) => <option key={o}>{o}</option>)}</select>
+                        : <input className="input min-h-11" name={`q${i}`} maxLength={500} aria-labelledby={`q${i}-label`} />}
                     </Row>))}
                   {on("message") && <Row k="message" label={label("message")} required={req("message")}>
                     <textarea className="input min-h-24" name="message" maxLength={1000} aria-labelledby="message-label" />
