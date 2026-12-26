@@ -5,13 +5,15 @@ import { q, q1 } from "@/lib/db";
 import { upcoming } from "@/lib/birthdays";
 import { Card, Empty, Notice, PageHeader, Stat, TableWrap } from "@/components/ui";
 import { DEST_LABEL, SOURCE_LABEL, STAGE_LABEL, ago, dateTime, daysUntil, date } from "@/lib/format";
+import { ACTIVITY_ICON, APP_PHASE_SQL, LEAD_STATUS, PERIODS, PHASES, period, since } from "@/lib/journey";
 
 export const metadata = { title: "Dashboard" };
 
-export default async function Dashboard({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ denied?: string; period?: string }> }) {
   const user = await requireUser();
   if (user.scope === "agent") return <AgentHome user={user} />;
-  const { denied } = await searchParams;
+  const { denied, period: periodKey } = await searchParams;
+  const per = period(periodKey);
 
   const p: unknown[] = [];
   const cw = scopeWhere(user, "c", p, { ownerColumn: "owner_id" });
@@ -49,6 +51,52 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     byDest.set(k, [...(byDest.get(k) ?? []), { stage: r.stage, n: r.n }]);
   });
 
+  // Headline numbers for the chosen period.
+  const pH: unknown[] = [];
+  const cwH = scopeWhere(user, "c", pH, { ownerColumn: "owner_id" });
+  const head = await q1<{ total: number; added: number; converted: number; open_apps: number; enrolled: number }>(
+    `select
+       (select count(*)::int from contacts c where ${cwH} and c.stage <> 'archived') total,
+       (select count(*)::int from contacts c where ${cwH} and ${since("c.created_at", per)}) added,
+       (select count(*)::int from contacts c where ${cwH} and ${since("c.created_at", per)} and c.stage = 'client') converted,
+       (select count(*)::int from applications c where ${cwH} and c.status = 'open') open_apps,
+       (select count(*)::int from applications c where ${cwH} and c.status = 'won' and ${since("c.updated_at", per)}) enrolled`, pH);
+  const added = head?.added ?? 0;
+  const convRate = added ? Math.round(((head?.converted ?? 0) / added) * 100) : 0;
+
+  // Lead status of students added in the period.
+  const pL: unknown[] = [];
+  const leadRows = await q<{ stage: string; n: number }>(
+    `select c.stage, count(*)::int n from contacts c where ${scopeWhere(user, "c", pL, { ownerColumn: "owner_id" })} and ${since("c.created_at", per)} group by 1`, pL);
+  const leadN = (k: string) => leadRows.find((r) => r.stage === k)?.n ?? 0;
+
+  // One journey across all countries: students before they apply, applications after.
+  const pJ: unknown[] = [];
+  const cwJ = scopeWhere(user, "c", pJ, { ownerColumn: "owner_id" });
+  const awJ = scopeWhere(user, "a", pJ, { ownerColumn: "owner_id" });
+  const journeyRows = await q<{ phase: string; n: number }>(
+    `select case when c.stage = 'lead' then 'enquiry' else 'counselled' end phase, count(*)::int n
+       from contacts c
+      where ${cwJ} and c.stage <> 'archived' and not exists (select 1 from applications x where x.contact_id = c.id)
+      group by 1
+     union all
+     select ph, count(*)::int from (
+       select ${APP_PHASE_SQL} ph, a.status, a.updated_at
+         from applications a join workflow_stages s on s.id = a.stage_id
+        where ${awJ}) t
+      where t.status = 'open' or ${since("t.updated_at", per)}
+      group by 1`, pJ);
+  const journey = PHASES.map((ph) => ({ ...ph, n: journeyRows.filter((r) => r.phase === ph.key).reduce((a, r) => a + r.n, 0) }));
+  const journeyMax = Math.max(1, ...journey.map((j) => j.n));
+
+  // Recent activity across the students this user can see.
+  const pA: unknown[] = [];
+  const activity = await q<{ id: number; kind: string; body: string | null; created_at: string; who: string | null; contact_id: string | null; student: string | null }>(
+    `select a.id, a.kind, a.body, a.created_at, u.name who, c.id contact_id, c.first_name || ' ' || coalesce(c.last_name,'') student
+       from activities a join contacts c on c.id = a.contact_id left join users u on u.id = a.user_id
+      where ${scopeWhere(user, "c", pA, { ownerColumn: "owner_id" })}
+      order by a.created_at desc limit 10`, pA);
+
   // Students nobody looks after yet, for counsellors to take.
   const pU: unknown[] = [];
   const unassigned = Number((await q1<{ n: number }>(
@@ -72,14 +120,63 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       )}
       {denied && <div className="mb-5"><Notice tone="warn">Your role doesn't include access to that page. Ask your Branch Head if you need it.</Notice></div>}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-slate">{per.key === "all" ? "Showing all time" : `Showing the last ${per.label}`}</h2>
+        <nav aria-label="Period" className="flex max-w-full gap-1 overflow-x-auto whitespace-nowrap rounded-full border border-line bg-white p-1 text-sm">
+          {PERIODS.map((pp) => (
+            <Link key={pp.key} href={pp.key === "30d" ? "/" : `/?period=${pp.key}`} aria-current={pp.key === per.key ? "page" : undefined}
+              className={`rounded-full px-3 py-1 font-semibold no-underline ${pp.key === per.key ? "bg-navy text-white" : "text-navy hover:bg-sky"}`}>{pp.label}</Link>
+          ))}
+        </nav>
+      </div>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <Stat label="Total students" value={head?.total ?? 0} hint={`${added} new in this period`} href="/contacts" />
+        <Stat label="Active applications" value={head?.open_apps ?? 0} hint={`${head?.enrolled ?? 0} enrolled in this period`} href="/applications" />
+        <Stat label="Conversion rate" value={`${convRate}%`} hint={`${head?.converted ?? 0} of ${added} new students became clients`} tone={convRate ? "ok" : undefined} />
+        <Stat label="Enrolled" value={head?.enrolled ?? 0} hint="Successful placements in this period" tone="ok" href="/applications?status=won" />
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="New leads, 7 days" value={stats?.new_leads ?? 0} href="/contacts?sort=new" />
-        <Stat label="Open applications" value={stats?.open_apps ?? 0} href="/applications" />
-        <Stat label="Enrolled this month" value={stats?.won_month ?? 0} tone="ok" href="/applications?status=won" />
         <Stat label="Waiting in office" value={stats?.waiting ?? 0} tone={stats?.waiting ? "red" : undefined} href="/checkin" />
         <Stat label="Visa cases open" value={stats?.visa_open ?? 0} href="/visa" />
         <Stat label="Visas expiring, 90 days" value={stats?.visa_expiring ?? 0} tone={stats?.visa_expiring ? "warn" : undefined} href="/visa?expiring=1" />
       </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <Card title="Student journey, all countries" actions={<Link href="/applications" className="text-sm font-semibold text-red no-underline">View all →</Link>}>
+          <ul className="space-y-2.5">
+            {journey.map((j) => (
+              <li key={j.key} className="grid grid-cols-[9.5rem_minmax(0,1fr)_2.5rem] items-center gap-3" title={j.hint}>
+                <span className={`rounded-full px-3 py-1 text-center text-xs font-semibold ${j.cls}`}>{j.label}</span>
+                <span className="h-2.5 overflow-hidden rounded-full bg-line" aria-hidden="true"><span className={`block h-full rounded-full ${j.bar}`} style={{ width: `${(j.n / journeyMax) * 100}%` }} /></span>
+                <span className="text-right font-semibold tnum">{j.n}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-4 text-xs text-slate">Enquiry and Counselling count students who haven&rsquo;t applied yet. The other steps count applications, grouped from each country&rsquo;s own steps. Enrolled and Refused/withdrawn cover the selected period.</p>
+        </Card>
+
+        <Card title="Lead status, new students this period">
+          {added ? (
+            <ul className="space-y-3">
+              {LEAD_STATUS.map((l) => {
+                const n = leadN(l.key);
+                return (
+                  <li key={l.key} className="flex items-center gap-3">
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${l.dot}`} aria-hidden="true" />
+                    <span className="flex-1">{l.label}</span>
+                    <span className="w-12 text-right text-sm text-slate tnum">{Math.round((n / added) * 100)}%</span>
+                    <span className="w-10 text-right font-semibold tnum">{n}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <Empty title="No new students in this period">Pick a longer period above, or add a lead.</Empty>
+          )}
+        </Card>
+      </div>
+
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Card title="Newest students and leads" actions={<Link href="/contacts" className="text-sm font-semibold text-red no-underline">All →</Link>} pad={false}>
@@ -126,6 +223,30 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             </ul>
           ) : (
             <Empty title="No open tasks">Tasks assigned to you will appear here.</Empty>
+          )}
+        </Card>
+      </div>
+
+      <div className="mt-6">
+        <Card title="Recent activity" pad={false}>
+          {activity.length ? (
+            <ul className="divide-y divide-line">
+              {activity.map((a) => (
+                <li key={a.id} className="flex items-start gap-3 px-5 py-3">
+                  <span className="mt-0.5 text-base" aria-hidden="true">{ACTIVITY_ICON[a.kind] ?? "•"}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="line-clamp-2 text-sm">{a.body ?? a.kind}</p>
+                    <p className="mt-0.5 text-xs text-slate">
+                      {a.contact_id && <Link href={`/contacts/${a.contact_id}`} className="font-semibold text-navy no-underline">{a.student}</Link>}
+                      {a.who ? ` · ${a.who}` : ""}
+                    </p>
+                  </div>
+                  <span className="whitespace-nowrap text-xs text-slate">{ago(a.created_at)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty title="No recent activity">Notes, calls, stage changes, payments and check-ins will appear here.</Empty>
           )}
         </Card>
       </div>
