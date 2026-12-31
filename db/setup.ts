@@ -179,6 +179,31 @@ async function main() {
     nc += res.rowCount ?? 0;
   }
 
+  // 7. Oxford International colleges: applications go by email through Oxford International (toolkit received 2026-12-31).
+  // Added once per college; a route already set up in the CRM with the same email is left alone.
+  const oi = await db.query(
+    `insert into partners(name,kind,country_code,is_partner,website) values('Oxford International Education Group','aggregator','GB',false,'https://www.oxfordinternational.com')
+     on conflict (name,country_code) do update set kind=partners.kind returning id`);
+  const OI_CC = "CC dtamang@oxfordinternational.com and slama@oxfordinternational.com on every email. Use this address to send extra documents and chase up applications.";
+  for (const [college, email] of [
+    ["University of Greenwich International College", "uogadmissions@oxfordinternational.com"],
+    ["Bangor University International College", "bangoradmissions@oxfordinternational.com"],
+    ["International College Dundee", "dundeeadmissions@oxfordinternational.com"],
+    ["Edinburgh Napier University International College", "enuadmissions@oxfordinternational.com"],
+    ["University of Kent International College", "kentadmissions@oxfordinternational.com"],
+    ["University of Roehampton", "roehampton@oxfordinternational.com"],
+    ["Ravensbourne University London", "ravensbourne@oxfordinternational.com"],
+    ["University of Winchester", "uowadmissions@oxfordinternational.com"],
+  ]) {
+    await db.query(
+      `insert into partner_routes(partner_id,route_kind,via_partner_id,method,email,notes,preferred)
+       select p.id,'master_agent',$3,'email',$2,$4, not exists (select 1 from partner_routes x where x.partner_id=p.id and x.active)
+         from partners p
+        where p.name=$1 and p.country_code='GB'
+          and not exists (select 1 from partner_routes x where x.partner_id=p.id and lower(x.email)=lower($2))`,
+      [college, email, oi.rows[0].id, OI_CC]);
+  }
+
   const counts = await db.query(`select (select count(*) from branches) b, (select count(*) from roles) r, (select count(*) from users) u,
     (select count(*) from workflows) w, (select count(*) from partners) p, (select count(*) from courses) c`);
   console.log("ready:", counts.rows[0], `(+${np} partners, ${nc} courses added or refreshed this run)`);
